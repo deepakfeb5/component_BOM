@@ -21,6 +21,9 @@ from dotenv import load_dotenv
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+import io
+import chardet
+
 # ------------------------------------------------------------
 # Streamlit App Config
 # ------------------------------------------------------------
@@ -265,19 +268,29 @@ uploaded_file = st.file_uploader(
     type=["csv"],
 )
 
+
 if uploaded_file:
+    # ✅ Read raw bytes (avoids the 'empty file' issue)
+    raw = uploaded_file.read()
+
+    if not raw or len(raw) < 5:
+        st.error("Uploaded file is empty or invalid.")
+        st.stop()
+
+    # ✅ Detect encoding
+    detected = chardet.detect(raw)
+    encoding = detected["encoding"] or "latin1"
+
     try:
-        df = pd.read_csv(uploaded_file)
+        df = pd.read_csv(
+            io.BytesIO(raw),
+            encoding=encoding,
+            on_bad_lines="skip"
+        )
     except Exception as e:
         st.error(f"Failed to read CSV: {e}")
         st.stop()
 
-    # Validate and clean
-    required_cols = {"PartNumber", "Quantity"}
-    missing = required_cols - set(df.columns)
-    if missing:
-        st.error(f"Missing required columns: {', '.join(sorted(missing))}")
-        st.stop()
 
     df["Quantity"] = pd.to_numeric(df["Quantity"], errors="coerce")
     df = df.dropna(subset=["Quantity"])
